@@ -49,6 +49,9 @@ public:
   QActionGroup* GetFilterActions() const { return m_FilterActions; }
   virtual QSize sizeHint() const override { return QSize(400, 150); }
 
+signals:
+  void newRoute(const QString& text);
+
 public slots:
   void clear();
 
@@ -104,6 +107,7 @@ protected:
   QScrollBar* m_HScrollBar;
   bool m_ForwardingWheelEvent;
   bool m_AutoScroll;
+  const sLine* m_HoverLine;  // received line under the mouse
 
   void AddFilterAction(const QString& text, const QString& toolTip, Filter filter);
   bool PassesFilter(const sLine& line) const;

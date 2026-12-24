@@ -34,6 +34,7 @@ LogWidget::LogWidget(size_t maxLineCount, QWidget* parent)
   , m_LineWidth(0)
   , m_ForwardingWheelEvent(false)
   , m_AutoScroll(true)
+  , m_HoverLine(nullptr)
 {
   m_Lines.resize(maxLineCount + 1);
 
@@ -49,6 +50,7 @@ LogWidget::LogWidget(size_t maxLineCount, QWidget* parent)
   setPalette(pal);
 
   setFont(UI::FixedFont());
+  setMouseTracking(true);
 
   m_VScrollBar = new QScrollBar(Qt::Vertical, this);
   connect(m_VScrollBar, SIGNAL(valueChanged(int)), this, SLOT(onVScrollChanged(int)));
@@ -117,6 +119,9 @@ void LogWidget::Log(EosLog::LOG_Q& logQ)
   for (EosLog::LOG_Q::const_iterator i = logQ.begin(); i != logQ.end(); i++)
   {
     const EosLog::sLogMsg& msg = *i;
+
+    if (m_HoverLine == &m_Lines[m_Index.tail])
+      m_HoverLine = nullptr;  // about to be overwritten
 
     sLine& line = m_Lines[m_Index.tail];
     line.type = msg.type;
@@ -240,6 +245,8 @@ bool LogWidget::event(QEvent* event)
   switch (event->type())
   {
     case QEvent::FontChange: UpdateFont(); break;
+    case QEvent::MouseMove:
+    case QEvent::Leave: update(); break;
     default: break;
   }
 
@@ -264,6 +271,12 @@ void LogWidget::paintEvent(QPaintEvent* /*event*/)
 {
   QPainter painter(this);
   painter.fillRect(QRect(0, 0, width(), height()), palette().color(QPalette::Base));
+
+  // keep the same line while a menu is open
+  bool updateHover = !QApplication::activePopupWidget();
+  if (updateHover)
+    m_HoverLine = nullptr;
+  QPoint mousePos = mapFromGlobal(QCursor::pos());
 
   size_t lineCount = GetNumLines();
 
@@ -303,6 +316,12 @@ void LogWidget::paintEvent(QPaintEvent* /*event*/)
     if (y > bottom)
       break;
 
+    if (updateHover && line.color == RECV_COLOR && underMouse() && r.contains(mousePos) && mousePos.y() >= y && mousePos.y() < (y + m_LineHeight))
+      m_HoverLine = &line;
+
+    if (m_HoverLine == &line)
+      painter.fillRect(0, y, width(), m_LineHeight, palette().color(QPalette::Highlight));
+
     painter.setPen(line.color);
     painter.drawText(textRect, Qt::AlignLeft, line.text, &bounds);
     y += m_LineHeight;
@@ -336,7 +355,16 @@ void LogWidget::wheelEvent(QWheelEvent* event)
 
 void LogWidget::contextMenuEvent(QContextMenuEvent* event)
 {
+  repaint();  // update m_HoverLine
+
   QMenu menu(this);
+
+  // copy text, since the log keeps updating while the menu is open
+  QString text = (m_HoverLine ? m_HoverLine->text : QString());
+  QAction* newRouteAction = menu.addAction(tr("New Route from Input"), this, [this, text]() { emit newRoute(text); });
+  newRouteAction->setEnabled(m_HoverLine != nullptr);
+  menu.addSeparator();
+
   menu.addAction(tr("Clear Log"), this, &LogWidget::clear);
   QAction* topAction = menu.addAction(tr("Scroll to Top"), this, &LogWidget::scrollToTop);
   QAction* bottomAction = menu.addAction(tr("Scroll to Bottom"), this, &LogWidget::scrollToBottom);
@@ -351,6 +379,7 @@ void LogWidget::contextMenuEvent(QContextMenuEvent* event)
   menu.addActions(m_FilterActions->actions());
 
   menu.exec(event->globalPos());
+  update();
 }
 
 void LogWidget::onFilterTriggered(QAction* action)
